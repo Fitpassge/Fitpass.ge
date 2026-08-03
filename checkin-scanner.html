@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>QuickCheck — Scan to Check In</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js"></script>
+<style>
+  :root{
+    --bg:#0a0c0a;
+    --green:#22c55e;
+    --green-dim:#16321f;
+    --white:#f5f7f5;
+    --gray:#8a938c;
+    --line:#1e231f;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0;height:100%;background:var(--bg);
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    color:var(--white);overflow:hidden;
+  }
+  #app{position:relative;width:100%;height:100vh;height:100dvh;max-width:480px;margin:0 auto;overflow:hidden;background:var(--bg);}
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    position:absolute;top:0;left:0;right:0;z-index:30;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:18px 20px 14px;
+  }
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.3px;font-size:15px;}
+  .brand .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);}
+  .closeBtn{
+    width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.06);
+    border:none;color:var(--white);font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  }
+
+  /* ---------- Scan screen ---------- */
+  .screen{position:absolute;inset:0;transition:opacity .35s ease, transform .35s ease;}
+  #scanScreen{display:flex;flex-direction:column;opacity:1;pointer-events:auto;}
+  #scanScreen.hidden{opacity:0;pointer-events:none;}
+  video{
+    position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.85);
+  }
+  .scrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 42%, transparent 0%, transparent 30%, rgba(10,12,10,.55) 62%, rgba(10,12,10,.92) 100%);}
+  .frameWrap{
+    position:absolute;top:50%;left:50%;transform:translate(-50%,-58%);
+    width:min(72vw,270px);height:min(72vw,270px);
+  }
+  .corner{position:absolute;width:34px;height:34px;border:3px solid var(--green);}
+  .corner.tl{top:0;left:0;border-right:none;border-bottom:none;border-top-left-radius:14px;}
+  .corner.tr{top:0;right:0;border-left:none;border-bottom:none;border-top-right-radius:14px;}
+  .corner.bl{bottom:0;left:0;border-right:none;border-top:none;border-bottom-left-radius:14px;}
+  .corner.br{bottom:0;right:0;border-left:none;border-top:none;border-bottom-right-radius:14px;}
+  .scanline{
+    position:absolute;left:6%;right:6%;height:2px;top:0;
+    background:linear-gradient(90deg,transparent,var(--green),transparent);
+    box-shadow:0 0 12px var(--green);
+    animation:sweep 2.2s ease-in-out infinite;
+  }
+  @keyframes sweep{
+    0%{top:6%;opacity:0;} 10%{opacity:1;} 50%{top:92%;opacity:1;} 60%{opacity:0;} 100%{top:6%;opacity:0;}
+  }
+  .scanCopy{
+    position:absolute;bottom:16%;left:0;right:0;text-align:center;padding:0 30px;z-index:5;
+  }
+  .scanCopy h1{font-size:21px;margin:0 0 8px;font-weight:700;}
+  .scanCopy p{margin:0;color:var(--gray);font-size:14px;line-height:1.5;}
+  .permBtn{
+    margin-top:22px;background:var(--green);color:#06210f;border:none;border-radius:12px;
+    padding:13px 22px;font-size:15px;font-weight:700;cursor:pointer;
+  }
+  .hint{position:absolute;bottom:6%;left:0;right:0;text-align:center;color:var(--gray);font-size:12px;letter-spacing:.4px;text-transform:uppercase;}
+
+  /* fallback manual entry */
+  .manualToggle{
+    position:absolute;bottom:2.5%;left:0;right:0;text-align:center;z-index:6;
+  }
+  .manualToggle button{background:none;border:none;color:var(--green);font-size:13px;font-weight:600;cursor:pointer;text-decoration:underline;}
+  .manualBox{
+    position:absolute;left:20px;right:20px;bottom:9%;z-index:6;
+    background:rgba(20,24,20,.92);border:1px solid var(--line);border-radius:14px;padding:14px;
+    display:none;gap:10px;flex-direction:column;
+  }
+  .manualBox.show{display:flex;}
+  .manualBox input{
+    background:#101210;border:1px solid var(--line);color:var(--white);border-radius:10px;
+    padding:11px 12px;font-size:14px;outline:none;
+  }
+  .manualBox input:focus{border-color:var(--green);}
+  .manualBox button.go{background:var(--green);color:#06210f;border:none;border-radius:10px;padding:11px;font-weight:700;font-size:14px;cursor:pointer;}
+
+  /* ---------- Success screen ---------- */
+  #successScreen{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    opacity:0;pointer-events:none;transform:scale(.98);
+  }
+  #successScreen.active{opacity:1;pointer-events:auto;transform:scale(1);}
+  .confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
+  .dot{position:absolute;border-radius:50%;background:var(--green);opacity:0;}
+  .checkWrap{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;}
+  .checkCircle{
+    width:150px;height:150px;border-radius:50%;background:var(--green);
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 0 0 0 rgba(34,197,94,.5);
+    animation:pop .5s cubic-bezier(.34,1.56,.64,1) .1s both, ring 1.6s ease-out .5s;
+  }
+  @keyframes pop{0%{transform:scale(0);}100%{transform:scale(1);}}
+  @keyframes ring{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55);}100%{box-shadow:0 0 0 32px rgba(34,197,94,0);}}
+  .checkCircle svg{width:70px;height:70px;}
+  .checkCircle path{
+    stroke:#ffffff;stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round;
+    stroke-dasharray:24;stroke-dashoffset:24;
+    animation:draw .4s ease .55s forwards;
+  }
+  @keyframes draw{to{stroke-dashoffset:0;}}
+  .successTitle{font-size:24px;font-weight:800;margin:26px 0 8px;opacity:0;animation:fadeUp .5s ease .7s forwards;}
+  .successSub{color:var(--gray);font-size:14.5px;text-align:center;margin:0;line-height:1.6;opacity:0;animation:fadeUp .5s ease .8s forwards;}
+  .successMeta{color:var(--white);font-weight:600;}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+  .actions{
+    position:absolute;bottom:6%;left:20px;right:20px;
+    display:flex;flex-direction:column;gap:12px;align-items:center;
+    opacity:0;animation:fadeUp .5s ease 1s forwards;
+  }
+  .needHelp{color:var(--gray);font-size:14px;}
+  .openBtn{
+    width:100%;border:1.5px solid #ff5a36;color:#ff5a36;background:transparent;
+    padding:15px;border-radius:14px;font-size:16px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;
+  }
+  .openBtn:active{background:rgba(255,90,54,.08);}
+  .scanAgain{background:none;border:none;color:var(--gray);font-size:13px;text-decoration:underline;cursor:pointer;padding:4px;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span>QuickCheck</div>
+    <button class="closeBtn" onclick="resetToScan()">✕</button>
+  </div>
+
+  <!-- SCAN SCREEN -->
+  <div class="screen" id="scanScreen">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="scrim"></div>
+    <div class="frameWrap" id="frameWrap">
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
+      <div class="scanline"></div>
+    </div>
+    <div class="scanCopy" id="scanCopy">
+      <h1>Scan to check in</h1>
+      <p>Point your camera at the QR code posted at the entrance.</p>
+      <button class="permBtn" id="permBtn" style="display:none;">Enable camera</button>
+    </div>
+    <div class="hint" id="hint">Looking for a code…</div>
+    <div class="manualToggle"><button onclick="toggleManual()">Enter code manually</button></div>
+    <div class="manualBox" id="manualBox">
+      <input id="manualInput" placeholder="e.g. GYM 13" />
+      <button class="go" onclick="manualCheckIn()">Check in</button>
+    </div>
+  </div>
+
+  <!-- SUCCESS SCREEN -->
+  <div class="screen" id="successScreen">
+    <div class="confetti" id="confetti"></div>
+    <div class="checkWrap">
+      <div class="checkCircle">
+        <svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6"/></svg>
+      </div>
+      <div class="successTitle">Successful Check in!</div>
+      <p class="successSub">You've checked in successfully.<br><span class="successMeta" id="metaLine"></span></p>
+    </div>
+    <div class="actions">
+      <div class="needHelp">Need help or inspiration?</div>
+      <button class="openBtn">▶ Open Workouts</button>
+      <button class="scanAgain" onclick="resetToScan()">Scan another code</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const video = document.getElementById('video');
+const hint = document.getElementById('hint');
+const permBtn = document.getElementById('permBtn');
+const scanCopy = document.getElementById('scanCopy');
+const successScreen = document.getElementById('successScreen');
+const scanScreen = document.getElementById('scanScreen');
+const metaLine = document.getElementById('metaLine');
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+let stream = null;
+let scanning = false;
+let rafId = null;
+
+async function startCamera(){
+  hint.textContent = 'Looking for a code…';
+  permBtn.style.display = 'none';
+
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    // Camera API isn't reachable at all — typically a sandboxed preview
+    // (e.g. viewing inside an app's embedded browser) rather than a real
+    // browser tab. Point straight to manual entry instead of a dead button.
+    hint.textContent = 'Camera isn\'t available in this preview — use manual entry below';
+    document.getElementById('manualBox').classList.add('show');
+    return;
+  }
+
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    video.srcObject = stream;
+    await video.play();
+    scanning = true;
+    tick();
+  }catch(err){
+    if(err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')){
+      hint.textContent = 'Camera permission was denied';
+    }else if(err && err.name === 'NotFoundError'){
+      hint.textContent = 'No camera found on this device';
+    }else{
+      hint.textContent = 'Camera unavailable — use manual entry below';
+    }
+    permBtn.style.display = 'inline-block';
+    document.getElementById('manualBox').classList.add('show');
+  }
+}
+
+permBtn.onclick = startCamera;
+
+function tick(){
+  if(!scanning) return;
+  if(video.readyState === video.HAVE_ENOUGH_DATA){
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+    if(code && code.data){
+      handleResult(code.data);
+      return;
+    }
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+function stopCamera(){
+  scanning = false;
+  if(rafId) cancelAnimationFrame(rafId);
+  if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+}
+
+function handleResult(raw){
+  stopCamera();
+  let label = raw.trim();
+  // If it's a URL, use the hostname / last path segment as a friendly label
+  try{
+    const u = new URL(raw);
+    label = (u.pathname.replace(/\/$/, '').split('/').pop() || u.hostname).toUpperCase();
+  }catch(e){ /* not a URL, use raw text as-is */ }
+  showSuccess(label || 'CHECK-IN');
+}
+
+function manualCheckIn(){
+  const val = document.getElementById('manualInput').value.trim();
+  if(!val) return;
+  stopCamera();
+  showSuccess(val.toUpperCase());
+}
+
+function toggleManual(){
+  document.getElementById('manualBox').classList.toggle('show');
+}
+
+function showSuccess(label){
+  const now = new Date();
+  const date = now.toLocaleDateString('en-GB').replaceAll('/', '.');
+  const time = now.toTimeString().slice(0,5);
+  metaLine.textContent = `${label} | ${date} | ${time}`;
+  scanScreen.classList.add('hidden');
+  successScreen.classList.add('active');
+  spawnConfetti();
+  playSuccessChime();
+}
+
+// Synthesized two-note "check-in" chime (no audio file needed)
+let audioCtx = null;
+function playSuccessChime(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const notes = [
+      { freq: 880,  start: 0,    dur: 0.14 }, // A5
+      { freq: 1318.5, start: 0.11, dur: 0.28 } // E6 - bright confirming top note
+    ];
+    notes.forEach(n => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.start);
+      gain.gain.setValueAtTime(0, now + n.start);
+      gain.gain.linearRampToValueAtTime(0.28, now + n.start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + n.start);
+      osc.stop(now + n.start + n.dur + 0.02);
+    });
+  }catch(e){ /* audio not available, fail silently */ }
+}
+
+let confettiInterval = null;
+
+function launchConfettiBurst(){
+  const box = document.getElementById('confetti');
+  const styleEl = document.createElement('style');
+  let css = '';
+  const n = 14;
+  const boxRect = box.getBoundingClientRect();
+  const cx = boxRect.width / 2;
+  const cy = boxRect.height * 0.44; // roughly where the check circle sits
+
+  for(let i=0;i<n;i++){
+    const d = document.createElement('div');
+    const size = 5 + Math.random()*11;
+    // spread dots in a full circle around the check, with randomness
+    const angle = (i / n) * Math.PI * 2 + (Math.random()*0.5 - 0.25);
+    // start just outside the check circle's edge (circle is 150px wide, ~75px radius)
+    const startRadius = 85 + Math.random()*25;
+    const sx = Math.cos(angle) * startRadius;
+    const sy = Math.sin(angle) * startRadius * 0.85;
+    // travel further out along that same angle to clear the screen
+    const dist = boxRect.width * (0.4 + Math.random()*0.3);
+    const ex = Math.cos(angle) * dist;
+    const ey = Math.sin(angle) * dist * 0.85; // slightly flatten vertical spread
+    const dur = (5 + Math.random()*2.5).toFixed(2);
+    const delay = (Math.random()*0.4).toFixed(2);
+    const rot = (Math.random()*180).toFixed(0);
+    const animName = `burst${Date.now()}_${i}`;
+
+    d.className = 'dot';
+    d.style.width = size+'px';
+    d.style.height = size+'px';
+    d.style.left = cx+'px';
+    d.style.top = cy+'px';
+    d.style.animation = `${animName} ${dur}s ease-in-out ${delay}s forwards`;
+    box.appendChild(d);
+
+    css += `@keyframes ${animName}{
+      0%{transform:translate(calc(-50% + ${sx.toFixed(0)}px), calc(-50% + ${sy.toFixed(0)}px)) scale(.4);opacity:0;}
+      15%{opacity:1;transform:translate(calc(-50% + ${sx.toFixed(0)}px), calc(-50% + ${sy.toFixed(0)}px)) scale(1);}
+      100%{transform:translate(calc(-50% + ${ex.toFixed(0)}px), calc(-50% + ${ey.toFixed(0)}px)) rotate(${rot}deg) scale(.6);opacity:0;}
+    }`;
+
+    // clean up each dot once its animation finishes
+    setTimeout(() => d.remove(), (Number(dur)+Number(delay))*1000 + 60);
+  }
+  styleEl.textContent = css;
+  document.head.appendChild(styleEl);
+  setTimeout(() => styleEl.remove(), (7.5)*1000 + 400);
+}
+
+function spawnConfetti(){
+  const box = document.getElementById('confetti');
+  box.innerHTML = '';
+  if(confettiInterval) clearInterval(confettiInterval);
+  launchConfettiBurst();
+  // keep re-launching bursts at a fast clip while the success screen is showing
+  confettiInterval = setInterval(launchConfettiBurst, 4500);
+}
+
+function stopConfetti(){
+  if(confettiInterval){ clearInterval(confettiInterval); confettiInterval = null; }
+  document.getElementById('confetti').innerHTML = '';
+}
+
+function resetToScan(){
+  successScreen.classList.remove('active');
+  scanScreen.classList.remove('hidden');
+  document.getElementById('manualBox').classList.remove('show');
+  stopConfetti();
+  startCamera();
+}
+
+// Unlock audio on first user gesture (mobile browsers block autoplay until then)
+function unlockAudioOnce(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+  }catch(e){}
+  document.removeEventListener('touchstart', unlockAudioOnce);
+  document.removeEventListener('click', unlockAudioOnce);
+}
+document.addEventListener('touchstart', unlockAudioOnce, { once:true });
+document.addEventListener('click', unlockAudioOnce, { once:true });
+
+startCamera();
+</script>
+</body>
+</html>
